@@ -23,6 +23,14 @@ concurrency:
                              # elle pourrait s'arreter entre la decision et
                              # la sauvegarde de l'etat
 
+defaults:
+  run:
+    # pipefail est ESSENTIEL ici. Sans lui, `python script.py | tee log`
+    # renvoie le code de sortie de tee, jamais celui de python : un crash du
+    # robot produit un job tout vert qui n'a rien fait. C'est exactement ce
+    # qui s'est passe a la premiere execution.
+    shell: bash -euo pipefail {0}
+
 jobs:
   tick:
     runs-on: ubuntu-latest
@@ -39,9 +47,25 @@ jobs:
       - name: Installer les dependances
         run: pip install --quiet -r requirements-bot.txt
 
+      - name: Diagnostic reseau (Binance est-il joignable d'ici ?)
+        id: net
+        continue-on-error: true
+        run: |
+          echo "runner : $(curl -s --max-time 10 https://ipinfo.io/country || echo '?')"
+          for url in \
+            "https://fapi.binance.com/fapi/v1/premiumIndex?symbol=BTCUSDT" \
+            "https://api.binance.com/api/v3/ticker/price?symbol=BTCUSDT" \
+            "https://data-api.binance.vision/api/v3/ticker/price?symbol=BTCUSDT"
+          do
+            code=$(curl -s -o /tmp/body -w '%{http_code}' --max-time 15 "$url" || echo "000")
+            echo "HTTP $code  $url"
+            if [ "$code" != "200" ]; then head -c 200 /tmp/body; echo; fi
+          done
+
       - name: Une passe du robot
-        id: tick
-        run: python scripts/run_once.py | tee passe.log
+        run: |
+          # On ecrit le log ET on propage le vrai code de sortie (pipefail).
+          python scripts/run_once.py 2>&1 | tee passe.log
 
       - name: Sauvegarder l'etat et la page
         run: |
@@ -49,11 +73,11 @@ jobs:
           git config user.email "bot@users.noreply.github.com"
           git add state/ docs/
           if git diff --cached --quiet; then
-            echo "aucun changement"
+            echo "::warning::aucun changement d'etat -- la passe n'a rien ecrit"
             exit 0
           fi
-          EQ=$(grep -oP 'equity \K[0-9,\.]+' passe.log | head -1)
-          POS=$(grep -oP 'carries ouverts : \K[0-9]+' passe.log | head -1)
+          EQ=$(grep -oP 'equity \K[0-9,\.]+' passe.log | head -1 || true)
+          POS=$(grep -oP 'carries ouverts : \K[0-9]+' passe.log | head -1 || true)
           git commit -m "etat: equity ${EQ:-?} | ${POS:-?} carry(s) [skip ci]"
           # Une autre passe a pu pousser entre-temps : on rejoue par-dessus
           # plutot que d'echouer.
@@ -66,7 +90,8 @@ jobs:
       - name: Resume dans l'onglet Actions
         if: always()
         run: |
-          echo '## Passe du robot' >> $GITHUB_STEP_SUMMARY
-          echo '```' >> $GITHUB_STEP_SUMMARY
-          cat passe.log >> $GITHUB_STEP_SUMMARY 2>/dev/null || echo "pas de sortie"  >> $GITHUB_STEP_SUMMARY
-          echo '```' >> $GITHUB_STEP_SUMMARY
+          echo '## Passe du robot' >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+          cat passe.log >> "$GITHUB_STEP_SUMMARY" 2>/dev/null \
+            || echo "le robot n'a produit aucune sortie" >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
