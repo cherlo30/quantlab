@@ -1,0 +1,480 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>quantlab — trading papier</title>
+<style>
+  :root{
+    --bg:#0c0e13; --panel:#141821; --panel2:#191e29; --line:#262c3a;
+    --txt:#e4e8f0; --dim:#8892a6; --dim2:#5c6678;
+    --up:#2ecc8f; --down:#ff5c72; --accent:#4d9fff; --warn:#ffb648;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--txt);
+       font:13px/1.45 "Segoe UI",system-ui,sans-serif}
+  .num{font-family:"Cascadia Mono",Consolas,monospace;font-variant-numeric:tabular-nums}
+  header{display:flex;align-items:center;gap:18px;padding:10px 18px;
+         background:var(--panel);border-bottom:1px solid var(--line);
+         position:sticky;top:0;z-index:10;flex-wrap:wrap}
+  h1{font-size:14px;margin:0;letter-spacing:.5px;font-weight:600}
+  .tag{font-size:11px;padding:2px 8px;border-radius:4px;background:var(--panel2);
+       color:var(--dim);border:1px solid var(--line)}
+  .tag.live{color:var(--up);border-color:#1d4d3a}
+  .tag.replay{color:var(--warn);border-color:#4d3a1d}
+  .tag.off{color:var(--down);border-color:#4d1d26}
+  .dot{display:inline-block;width:7px;height:7px;border-radius:50%;
+       background:var(--down);margin-right:5px;vertical-align:1px}
+  .dot.on{background:var(--up);box-shadow:0 0 6px var(--up)}
+  .spacer{flex:1}
+  main{padding:14px 18px 40px;max-width:1700px;margin:0 auto}
+  .kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(135px,1fr));
+        gap:9px;margin-bottom:14px}
+  .kpi{background:var(--panel);border:1px solid var(--line);border-radius:7px;
+       padding:9px 11px}
+  .kpi .k{font-size:10px;color:var(--dim2);text-transform:uppercase;
+          letter-spacing:.7px}
+  .kpi .v{font-size:19px;margin-top:3px;font-weight:600}
+  .kpi .s{font-size:11px;color:var(--dim);margin-top:1px}
+  .up{color:var(--up)} .down{color:var(--down)} .dimv{color:var(--dim)}
+  .grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+  .grid3{display:grid;grid-template-columns:1.25fr 1fr;gap:12px}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:7px;
+        overflow:hidden;margin-bottom:12px}
+  .card h2{font-size:11px;margin:0;padding:8px 12px;color:var(--dim);
+           text-transform:uppercase;letter-spacing:.8px;
+           border-bottom:1px solid var(--line);background:var(--panel2);
+           display:flex;justify-content:space-between;align-items:center}
+  .card h2 span{text-transform:none;letter-spacing:0;color:var(--dim2)}
+  table{width:100%;border-collapse:collapse;font-size:12px}
+  th{text-align:right;padding:5px 10px;color:var(--dim2);font-weight:500;
+     font-size:10px;text-transform:uppercase;letter-spacing:.5px;
+     border-bottom:1px solid var(--line);position:sticky;top:0;
+     background:var(--panel2)}
+  th:first-child,td:first-child{text-align:left}
+  td{padding:4px 10px;text-align:right;border-bottom:1px solid #1b202b}
+  tbody tr:hover{background:#1a1f2b}
+  .scroll{max-height:330px;overflow-y:auto}
+  .scroll::-webkit-scrollbar{width:8px}
+  .scroll::-webkit-scrollbar-thumb{background:#2a3140;border-radius:4px}
+  .pill{font-size:10px;padding:1px 6px;border-radius:3px;font-weight:600}
+  .pill.LONG,.pill.BUY{background:#13342a;color:var(--up)}
+  .pill.SHORT,.pill.SELL{background:#3a1a22;color:var(--down)}
+  .bar{height:4px;background:#232938;border-radius:2px;overflow:hidden;
+       min-width:46px;display:inline-block;vertical-align:middle}
+  .bar i{display:block;height:100%;background:var(--accent)}
+  .empty{padding:26px;text-align:center;color:var(--dim2);font-size:12px}
+  svg{display:block;width:100%}
+  .legend{display:flex;gap:14px;font-size:11px;color:var(--dim);padding:6px 12px}
+  .legend i{display:inline-block;width:9px;height:2px;vertical-align:3px;
+            margin-right:4px}
+  .warn{background:#2a1f12;border:1px solid #4d3a1d;color:var(--warn);
+        padding:7px 12px;border-radius:6px;font-size:11.5px;margin-bottom:12px}
+  @media(max-width:1100px){.grid,.grid3{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<header>
+  <h1>quantlab</h1>
+  <span class="tag" id="mode">—</span>
+  <span class="tag" id="strat">—</span>
+  <span class="tag"><span class="dot" id="feeddot"></span><span id="feed">flux…</span></span>
+  <span class="tag">horloge <span class="num" id="clock">—</span></span>
+  <span class="tag">dernière décision <span class="num" id="lastdec">—</span></span>
+  <div class="spacer"></div>
+  <span class="tag" id="prog"></span>
+  <span class="tag">maj <span class="num" id="tick">—</span></span>
+</header>
+
+<main>
+  <div class="warn">
+    <span id="banner">Broker <b>papier</b> : aucun ordre n'est envoyé, aucune clé
+    API n'est utilisée. Les prix sont réels, les exécutions sont simulées avec le
+    même modèle de coûts que les backtests (frais + demi-spread + impact).</span>
+  </div>
+
+  <div class="kpis" id="kpis"></div>
+
+  <div class="card">
+    <h2>Équity <span id="curveinfo"></span></h2>
+    <div id="chart"></div>
+    <div class="legend">
+      <span><i style="background:#4d9fff"></i>équity</span>
+      <span><i style="background:#ff5c72"></i>drawdown</span>
+      <span><i style="background:#8892a6"></i>exposition brute</span>
+    </div>
+  </div>
+
+  <div class="card" id="carrycard" style="display:none">
+    <h2>Funding par marché <span id="carryinfo"></span></h2>
+    <div class="scroll" style="max-height:290px"><table>
+      <thead><tr>
+        <th>Marché</th><th>Funding lissé (annualisé)</th><th></th>
+        <th>Taux courant</th><th>Prochain paiement</th><th>État</th>
+      </tr></thead>
+      <tbody id="carryrows"></tbody>
+    </table></div>
+  </div>
+
+  <div class="grid3">
+    <div class="card">
+      <h2>Positions ouvertes <span id="poscount"></span></h2>
+      <div class="scroll"><table>
+        <thead><tr id="poshead">
+          <th>Marché</th><th>Sens</th><th>Poids</th><th>Notionnel</th>
+          <th>Entrée</th><th>Marque</th><th>PnL latent</th><th>%</th>
+          <th>Funding</th><th>Frais</th>
+        </tr></thead>
+        <tbody id="positions"></tbody>
+      </table></div>
+    </div>
+
+    <div class="card">
+      <h2>Cibles du modèle <span id="targetinfo"></span></h2>
+      <div class="scroll"><table>
+        <thead><tr id="targethead">
+          <th>Marché</th><th>Poids cible</th><th></th><th>Prix</th><th>Funding</th>
+        </tr></thead>
+        <tbody id="targets"></tbody>
+      </table></div>
+    </div>
+  </div>
+
+  <div class="grid">
+    <div class="card">
+      <h2>Transactions <span id="fillinfo"></span></h2>
+      <div class="scroll"><table>
+        <thead><tr id="fillhead">
+          <th>Heure</th><th>Marché</th><th>Sens</th><th>Notionnel</th>
+          <th>Prix</th><th>Frais</th><th>PnL réalisé</th><th>Équity</th>
+        </tr></thead>
+        <tbody id="fills"></tbody>
+      </table></div>
+    </div>
+
+    <div class="card">
+      <h2>Décisions du modèle</h2>
+      <div class="scroll"><table>
+        <thead><tr id="sighead">
+          <th>Horodatage barre</th><th>Cibles actives</th>
+          <th>Brut visé</th><th>Ordres</th>
+        </tr></thead>
+        <tbody id="signals"></tbody>
+      </table></div>
+    </div>
+  </div>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+const fmtMoney = v => (v<0?"-":"")+"$"+Math.abs(v).toLocaleString("fr-FR",
+  {minimumFractionDigits:2,maximumFractionDigits:2});
+const fmtPct = v => (v>=0?"+":"")+(v*100).toFixed(2)+"%";
+const fmtNum = (v,d=2) => v==null||!isFinite(v)?"—":v.toLocaleString("fr-FR",
+  {minimumFractionDigits:d,maximumFractionDigits:d});
+const cls = v => v>0?"up":v<0?"down":"dimv";
+const price = v => v==null?"—":v<1?v.toFixed(5):v<100?v.toFixed(3):v.toFixed(1);
+const hhmm = ts => new Date(ts*1000).toLocaleTimeString("fr-FR");
+
+function kpi(k,v,s,c){
+  return `<div class="kpi"><div class="k">${k}</div>
+          <div class="v ${c||""}">${v}</div><div class="s">${s||""}</div></div>`;
+}
+
+function renderKpisCarry(st,d){
+  const c = d.carry||{};
+  const pnl = st.equity - st.initial_equity;
+  const room = c.basis_room;
+  const roomTxt = (room==null||!isFinite(room))?"\u2014":fmtPct(room);
+  const roomCls = (room!=null&&isFinite(room)&&room<0.05)?"down":"up";
+  const drift = c.max_basis_drift||0;
+  $("kpis").innerHTML = [
+    kpi("\u00c9quity", fmtMoney(st.equity),
+        "d\u00e9part "+fmtMoney(st.initial_equity), cls(pnl)),
+    kpi("Rendement total", fmtPct(st.total_return), fmtMoney(pnl), cls(pnl)),
+    kpi("Funding encaiss\u00e9", fmtMoney(st.funding_pnl),
+        "source du rendement", cls(st.funding_pnl)),
+    kpi("PnL de base", fmtMoney(st.basis_pnl||0),
+        "\u00e9cart spot / perp", cls(st.basis_pnl)),
+    kpi("Drawdown", fmtPct(st.drawdown),
+        "max "+fmtPct(st.max_drawdown), st.drawdown<-0.0001?"down":"dimv"),
+    kpi("Sharpe", fmtNum(st.sharpe,2), "vol "+fmtPct(st.volatility||0),
+        cls(st.sharpe)),
+    kpi("Coussin de base", roomTxt,
+        "d\u00e9rive avant appel de marge", roomCls),
+    kpi("D\u00e9rive de base max", fmtPct(drift),
+        "position la plus \u00e9cart\u00e9e", Math.abs(drift)>0.01?"down":"dimv"),
+    kpi("Exposition nette", fmtMoney(st.net_exposure),
+        "doit rester \u2248 0 (delta neutre)",
+        Math.abs(st.net_exposure)/Math.max(st.equity,1)<0.02?"up":"down"),
+    kpi("Co\u00fbts pay\u00e9s", fmtMoney(-st.fees_paid), "deux jambes", "down"),
+    kpi("Carries", String(st.open_positions),
+        (st.round_trips||0)+" cl\u00f4tur\u00e9(s) \u00b7 "+(c.liquidations||0)+" liquidation(s)",
+        (c.liquidations||0)>0?"down":""),
+    kpi("Cash", fmtMoney(st.cash), "disponible"),
+  ].join("");
+}
+
+function renderCarryTable(c){
+  const rows = (c&&c.smoothed)||[];
+  $("carryinfo").textContent = c
+    ? "panier top-"+((c.selected||[]).length)+" \u00b7 seuil entr\u00e9e "+
+      fmtPct(c.entry_threshold)+" \u00b7 sortie "+fmtPct(c.exit_threshold)
+    : "";
+  if(!rows.length){ $("carryrows").innerHTML=
+    '<tr><td colspan="6" class="empty">en attente du funding\u2026</td></tr>'; return; }
+  const mx = Math.max.apply(null, rows.map(function(r){return Math.abs(r.annual);}).concat([0.01]));
+  $("carryrows").innerHTML = rows.map(function(r){
+    const stt = r.held?'<span class="pill LONG">D\u00c9TENU</span>'
+      : r.selected?'<span class="pill" style="background:#1e2a3d;color:#4d9fff">PANIER</span>'
+      : '<span class="pill" style="background:#232938;color:#5c6678">\u00c9CART\u00c9</span>';
+    const nf = r.next_funding_min;
+    const nfTxt = (nf==null||nf<0)?"\u2014"
+      : (nf<60? nf.toFixed(0)+" min"
+              : Math.floor(nf/60)+" h "+(nf%60).toFixed(0)+" min");
+    return '<tr><td><b>'+r.symbol.replace("USDT","")+'</b></td>'+
+      '<td class="num '+cls(r.annual)+'"><b>'+fmtPct(r.annual)+'</b></td>'+
+      '<td><span class="bar"><i style="width:'+(Math.abs(r.annual)/mx*100)+'%;background:'+
+        (r.annual>=0?"#2ecc8f":"#ff5c72")+'"></i></span></td>'+
+      '<td class="num '+cls(r.current)+'">'+(r.current==null?"\u2014":(r.current*100).toFixed(4)+"%")+'</td>'+
+      '<td class="num dimv">'+nfTxt+'</td>'+
+      '<td>'+stt+'</td></tr>';
+  }).join("");
+}
+
+function renderPositionsCarry(rows){
+  $("poshead").innerHTML = "<th>March\u00e9</th><th>Notionnel</th><th>Poids</th>"+
+    "<th>Base entr\u00e9e</th><th>Base now</th><th>D\u00e9rive</th><th>PnL base</th>"+
+    "<th>Funding</th><th>Paiements</th><th>PnL total</th>";
+  $("poscount").textContent = rows.length? rows.length+" carry(s)":"";
+  if(!rows.length){ $("positions").innerHTML=
+    '<tr><td colspan="10" class="empty">aucun carry ouvert</td></tr>'; return; }
+  $("positions").innerHTML = rows.map(function(p){
+    const dr = p.basis_drift||0;
+    const dc = Math.abs(dr)>0.01?"down":"dimv";
+    return '<tr><td><b>'+p.symbol.replace("USDT","")+'</b></td>'+
+      '<td class="num">'+fmtMoney(p.notional)+'</td>'+
+      '<td class="num">'+fmtPct(p.weight)+'</td>'+
+      '<td class="num dimv">'+(p.basis_entry*100).toFixed(3)+'%</td>'+
+      '<td class="num">'+(p.basis*100).toFixed(3)+'%</td>'+
+      '<td class="num '+dc+'">'+(dr*100).toFixed(3)+'%</td>'+
+      '<td class="num '+cls(p.basis_pnl)+'">'+fmtMoney(p.basis_pnl)+'</td>'+
+      '<td class="num '+cls(p.funding)+'"><b>'+fmtMoney(p.funding)+'</b></td>'+
+      '<td class="num dimv">'+(p.funding_events||0)+'</td>'+
+      '<td class="num '+cls(p.pnl)+'"><b>'+fmtMoney(p.pnl)+'</b></td></tr>';
+  }).join("");
+}
+
+function renderFillsCarry(rows){
+  $("fillhead").innerHTML = "<th>Heure</th><th>March\u00e9</th><th>Action</th>"+
+    "<th>Notionnel</th><th>Base</th><th>Frais</th><th>Funding</th>"+
+    "<th>PnL</th><th>Tenue</th>";
+  $("fillinfo").textContent = rows.length? rows.length+" derni\u00e8re(s)":"";
+  if(!rows.length){ $("fills").innerHTML=
+    '<tr><td colspan="9" class="empty">aucune op\u00e9ration</td></tr>'; return; }
+  $("fills").innerHTML = rows.map(function(f){
+    const isLiq = (f.reason||"").indexOf("LIQUID")>=0;
+    const badge = f.action==="OPEN"
+      ? '<span class="pill BUY">OUVRE</span>'
+      : '<span class="pill '+(isLiq?"SHORT":"SELL")+'">'+(isLiq?"LIQUID\u00c9":"FERME")+'</span>';
+    return '<tr><td class="num dimv">'+hhmm(f.ts)+'</td>'+
+      '<td><b>'+f.symbol.replace("USDT","")+'</b></td>'+
+      '<td>'+badge+'</td>'+
+      '<td class="num">'+fmtMoney(f.notional)+'</td>'+
+      '<td class="num dimv">'+(f.basis*100).toFixed(3)+'%</td>'+
+      '<td class="num down">'+fmtMoney(-f.fees)+'</td>'+
+      '<td class="num '+cls(f.funding_total)+'">'+(f.funding_total?fmtMoney(f.funding_total):"\u2014")+'</td>'+
+      '<td class="num '+cls(f.pnl)+'">'+(f.action==="CLOSE"?fmtMoney(f.pnl):"\u2014")+'</td>'+
+      '<td class="num dimv">'+(f.hold_h?fmtNum(f.hold_h,0)+" h":"\u2014")+'</td></tr>';
+  }).join("");
+}
+
+function renderKpis(st,d){
+  const pnl = st.equity - st.initial_equity;
+  $("kpis").innerHTML = [
+    kpi("Équity", fmtMoney(st.equity),
+        `départ ${fmtMoney(st.initial_equity)}`, cls(pnl)),
+    kpi("Rendement total", fmtPct(st.total_return),
+        fmtMoney(pnl), cls(pnl)),
+    kpi("PnL latent", fmtMoney(st.unrealized_pnl),
+        `${st.open_positions} position(s)`, cls(st.unrealized_pnl)),
+    kpi("PnL réalisé", fmtMoney(st.realized_pnl),
+        `${st.n_fills} transaction(s)`, cls(st.realized_pnl)),
+    kpi("Drawdown", fmtPct(st.drawdown),
+        `max ${fmtPct(st.max_drawdown)}`, st.drawdown<-0.0001?"down":"dimv"),
+    kpi("Sharpe", fmtNum(st.sharpe,2),
+        `vol ${fmtPct(st.volatility||0)}`, cls(st.sharpe)),
+    kpi("Levier", fmtNum(st.leverage,2)+"x",
+        `brut ${fmtMoney(st.gross_exposure)}`),
+    kpi("Exposition nette", fmtMoney(st.net_exposure),
+        st.net_exposure>=0?"biais long":"biais short",
+        cls(st.net_exposure)),
+    kpi("Funding", fmtMoney(st.funding_pnl),
+        "cumulé", cls(st.funding_pnl)),
+    kpi("Coûts payés", fmtMoney(-(st.fees_paid+st.slippage_paid)),
+        `frais ${fmtMoney(st.fees_paid)}`, "down"),
+    kpi("Taux de réussite", (st.win_rate*100).toFixed(0)+"%",
+        `${st.round_trips||0} aller-retour(s)`,
+        st.win_rate>0.5?"up":st.round_trips?"down":""),
+    kpi("Profit factor",
+        isFinite(st.profit_factor)?fmtNum(st.profit_factor,2):"∞",
+        `tenue moy. ${fmtNum(st.avg_hold_h||0,0)} h`,
+        st.profit_factor>1?"up":st.round_trips?"down":""),
+    kpi("Meilleur / pire",
+        fmtMoney(st.best_trade||0),
+        `pire ${fmtMoney(st.worst_trade||0)}`, "up"),
+    kpi("Cash", fmtMoney(st.cash),
+        st.cash<0?"emprunté (levier)":"disponible",
+        st.cash<0?"down":"dimv"),
+  ].join("");
+}
+
+function renderChart(curve){
+  const el = $("chart");
+  if(!curve || curve.length<2){ el.innerHTML='<div class="empty">en attente de données…</div>'; return; }
+  const W=1200,H=230,PAD=34,HB=46;
+  const eq = curve.map(p=>p.equity);
+  const gr = curve.map(p=>p.gross);
+  let peak=-1e18; const dd = eq.map(v=>{peak=Math.max(peak,v);return v/peak-1;});
+  const lo=Math.min(...eq), hi=Math.max(...eq), span=(hi-lo)||1;
+  const gmax=Math.max(...gr,1);
+  const ddmin=Math.min(...dd,-0.0001);
+  const x=i=>PAD+i*(W-PAD-8)/(curve.length-1);
+  const yE=v=>10+(1-(v-lo)/span)*(H-HB-20);
+  const yG=v=>10+(1-v/gmax)*(H-HB-20);
+  const yD=v=>H-HB+6+(v/ddmin)*(HB-14);
+  const path=(arr,fy)=>arr.map((v,i)=>(i?"L":"M")+x(i).toFixed(1)+" "+fy(v).toFixed(1)).join(" ");
+  const area=path(eq,yE)+` L ${x(curve.length-1).toFixed(1)} ${H-HB} L ${PAD} ${H-HB} Z`;
+  const ticks=[0,.25,.5,.75,1].map(f=>{
+    const v=lo+span*f, y=yE(v);
+    return `<line x1="${PAD}" x2="${W-8}" y1="${y}" y2="${y}" stroke="#1f2531"/>
+            <text x="4" y="${y+3}" fill="#5c6678" font-size="9">${Math.round(v)}</text>`;
+  }).join("");
+  el.innerHTML=`<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" style="height:${H}px">
+    <defs><linearGradient id="g" x1="0" x2="0" y1="0" y2="1">
+      <stop offset="0%" stop-color="#4d9fff" stop-opacity=".30"/>
+      <stop offset="100%" stop-color="#4d9fff" stop-opacity="0"/>
+    </linearGradient></defs>
+    ${ticks}
+    <path d="${area}" fill="url(#g)"/>
+    <path d="${path(gr,yG)}" fill="none" stroke="#8892a6" stroke-width="1" opacity=".55"/>
+    <path d="${path(eq,yE)}" fill="none" stroke="#4d9fff" stroke-width="1.7"/>
+    <line x1="${PAD}" x2="${W-8}" y1="${H-HB+6}" y2="${H-HB+6}" stroke="#262c3a"/>
+    <path d="${path(dd,yD)}" fill="none" stroke="#ff5c72" stroke-width="1.2"/>
+    <text x="4" y="${H-10}" fill="#5c6678" font-size="9">${(ddmin*100).toFixed(1)}%</text>
+  </svg>`;
+  $("curveinfo").textContent=`${curve.length} points · min ${Math.round(lo)} · max ${Math.round(hi)}`;
+}
+
+function renderPositions(rows){
+  $("poscount").textContent = rows.length ? `${rows.length} ouverte(s)` : "";
+  if(!rows.length){ $("positions").innerHTML=
+    '<tr><td colspan="10" class="empty">aucune position ouverte</td></tr>'; return; }
+  $("positions").innerHTML = rows.map(p=>`<tr>
+    <td><b>${p.symbol.replace("USDT","")}</b></td>
+    <td><span class="pill ${p.side}">${p.side}</span></td>
+    <td class="num">${fmtPct(p.weight)}</td>
+    <td class="num">${fmtMoney(p.notional)}</td>
+    <td class="num dimv">${price(p.avg_entry)}</td>
+    <td class="num">${price(p.mark)}</td>
+    <td class="num ${cls(p.unrealized)}"><b>${fmtMoney(p.unrealized)}</b></td>
+    <td class="num ${cls(p.unrealized)}">${fmtPct(p.unrealized_pct)}</td>
+    <td class="num ${cls(p.funding)}">${fmtMoney(p.funding)}</td>
+    <td class="num down">${fmtMoney(-p.fees)}</td></tr>`).join("");
+}
+
+function renderTargets(rows){
+  $("targetinfo").textContent = rows.length?`${rows.length} actif(s)`:"";
+  if(!rows.length){ $("targets").innerHTML=
+    '<tr><td colspan="5" class="empty">le modèle ne vise aucune position</td></tr>'; return; }
+  const mx = Math.max(...rows.map(r=>Math.abs(r.weight)),0.001);
+  $("targets").innerHTML = rows.map(r=>`<tr>
+    <td><b>${r.symbol.replace("USDT","")}</b></td>
+    <td class="num ${cls(r.weight)}">${fmtPct(r.weight)}</td>
+    <td><span class="bar"><i style="width:${Math.abs(r.weight)/mx*100}%;
+        background:${r.weight>=0?"#2ecc8f":"#ff5c72"}"></i></span></td>
+    <td class="num">${price(r.price)}</td>
+    <td class="num ${cls(r.funding)}">${r.funding==null?"—":(r.funding*100).toFixed(4)+"%"}</td>
+  </tr>`).join("");
+}
+
+function renderFills(rows){
+  $("fillinfo").textContent = rows.length?`${rows.length} dernière(s)`:"";
+  if(!rows.length){ $("fills").innerHTML=
+    '<tr><td colspan="8" class="empty">aucune transaction</td></tr>'; return; }
+  $("fills").innerHTML = rows.map(f=>`<tr>
+    <td class="num dimv">${hhmm(f.ts)}</td>
+    <td><b>${f.symbol.replace("USDT","")}</b></td>
+    <td><span class="pill ${f.side}">${f.side}</span></td>
+    <td class="num">${fmtMoney(f.notional)}</td>
+    <td class="num">${price(f.price)}</td>
+    <td class="num down">${fmtMoney(-f.fee)}</td>
+    <td class="num ${cls(f.realized_pnl)}">${f.realized_pnl?fmtMoney(f.realized_pnl):"—"}</td>
+    <td class="num dimv">${fmtMoney(f.equity_after)}</td></tr>`).join("");
+}
+
+function renderSignals(rows){
+  if(!rows.length){ $("signals").innerHTML=
+    '<tr><td colspan="4" class="empty">aucune décision encore</td></tr>'; return; }
+  $("signals").innerHTML = rows.map(s=>`<tr>
+    <td class="num dimv">${s.ts.replace("T"," ").slice(0,16)}</td>
+    <td class="num">${s.n_targets}</td>
+    <td class="num">${fmtNum(s.gross_target,3)}</td>
+    <td class="num ${s.fills?"up":"dimv"}">${s.fills}</td></tr>`).join("");
+}
+
+function render(d){
+  const m=$("mode");
+  m.textContent = d.mode==="replay"?"REPLAY":"LIVE";
+  m.className = "tag "+(d.running?(d.mode==="replay"?"replay":"live"):"off");
+  $("strat").textContent = d.strategy;
+  const tr = d.feed.transport ? ` ${d.feed.transport}` : "";
+  $("feed").textContent = d.mode==="replay"
+    ? "historique local"
+    : (d.feed.connected
+        ? `flux${tr} · ${d.feed.live_symbols||0}/${d.feed.symbols||0} marchés · ${d.feed.messages} maj`
+        : "flux déconnecté");
+  $("feeddot").className = "dot"+((d.mode==="replay"&&d.running)||d.feed.connected?" on":"");
+  $("clock").textContent = d.clock?d.clock.replace("T"," ").slice(0,19):"—";
+  $("lastdec").textContent = d.last_decision
+    ? d.last_decision.replace("T"," ").slice(0,16) : "—";
+  $("prog").textContent = d.mode==="replay"
+    ? `replay ${(d.replay_progress*100).toFixed(1)}%`
+    : (d.configured_mode==="replay" ? "replay terminé · temps réel" : "temps réel");
+  $("tick").textContent = new Date().toLocaleTimeString("fr-FR");
+  const isCarry = d.engine==="carry";
+  $("carrycard").style.display = isCarry?"":"none";
+  if(isCarry){
+    $("banner").innerHTML = "Broker <b>papier</b> : long spot / short perp\u00e9tuel, "+
+      "exposition au prix neutralis\u00e9e. Le rendement vient du <b>funding</b>, le "+
+      "risque vient de la <b>base</b> (\u00e9cart spot/perp) et de la <b>liquidation</b> "+
+      "de la jambe short \u2014 les deux risques que les backtests ignoraient.";
+    renderKpisCarry(d.stats,d);
+    renderCarryTable(d.carry);
+    renderPositionsCarry(d.positions);
+    renderFillsCarry(d.fills);
+    $("targethead").innerHTML = "<th>March\u00e9</th><th>Funding annualis\u00e9</th>"+
+      "<th></th><th></th><th>Taux courant</th>";
+    renderTargets(d.targets);
+    $("sighead").innerHTML = "<th>Horodatage</th><th>Carries d\u00e9tenus</th>"+
+      "<th>Meilleur funding</th><th>Actions</th>";
+  }else{
+    renderKpis(d.stats,d);
+    renderPositions(d.positions);
+    renderTargets(d.targets);
+    renderFills(d.fills);
+  }
+  renderChart(d.equity_curve);
+  renderSignals(d.signals);
+}
+
+function connect(){
+  const ws = new WebSocket(`ws://${location.host}/ws`);
+  ws.onmessage = e => { try{ render(JSON.parse(e.data)); }catch(err){ console.error(err); } };
+  ws.onclose = () => { $("feeddot").className="dot"; setTimeout(connect,2000); };
+}
+fetch("/api/state").then(r=>r.json()).then(render).catch(()=>{});
+connect();
+</script>
+</body>
+</html>

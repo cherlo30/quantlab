@@ -1,0 +1,14 @@
+# environnement
+.venv/
+__pycache__/
+*.pyc
+
+# donnees de marche : 200 Mo, retelechargeables en une commande
+data/raw/
+data/processed/
+data/live_carry.json
+
+# journaux et sorties locales
+reports/*.log
+reports/*.png
+reports/*.csv
