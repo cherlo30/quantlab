@@ -36,8 +36,8 @@ def main() -> int:
     ap.add_argument("--max-weight", type=float, default=0.0)
     ap.add_argument("--no-ranking", action="store_true", default=True)
     ap.add_argument("--venue", default="auto",
-                    choices=["auto", "binance", "bybit"],
-                    help="place de marche ; auto = binance sinon bybit")
+                    choices=["auto", "binance", "okx", "bybit"],
+                    help="place de marche ; auto = binance, sinon okx, sinon bybit")
     args = ap.parse_args()
 
     symbols = json.loads(UNIVERSE.read_text(encoding="utf-8"))
