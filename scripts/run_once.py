@@ -35,6 +35,9 @@ def main() -> int:
     ap.add_argument("--leverage", type=float, default=1.0)
     ap.add_argument("--max-weight", type=float, default=0.0)
     ap.add_argument("--no-ranking", action="store_true", default=True)
+    ap.add_argument("--venue", default="auto",
+                    choices=["auto", "binance", "bybit"],
+                    help="place de marche ; auto = binance sinon bybit")
     args = ap.parse_args()
 
     symbols = json.loads(UNIVERSE.read_text(encoding="utf-8"))
@@ -45,7 +48,7 @@ def main() -> int:
         mode="live",
     )
 
-    snap = run_once(cfg, STATE)
+    snap = run_once(cfg, STATE, venue_pref=args.venue)
     st = snap["stats"]
 
     render_static(snap, PAGE)

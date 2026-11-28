@@ -65,7 +65,11 @@ jobs:
       - name: Une passe du robot
         run: |
           # On ecrit le log ET on propage le vrai code de sortie (pipefail).
-          python scripts/run_once.py 2>&1 | tee passe.log
+          # --venue auto : Binance si joignable, sinon Bybit. Depuis les
+          # serveurs GitHub (Etats-Unis) Binance repond 451, donc ce sera
+          # Bybit ; la place retenue est inscrite dans l'etat et ne change
+          # plus tant qu'il reste des positions ouvertes.
+          python scripts/run_once.py --venue auto 2>&1 | tee passe.log
 
       - name: Sauvegarder l'etat et la page
         run: |

@@ -27,9 +27,10 @@ import requests
 from ..config import BARS_PER_YEAR
 from .carry_engine import CarryConfig, CarryEngine
 
-FAPI = "https://fapi.binance.com"
-SAPI = "https://api.binance.com"
+from .venues import Venue, pick_venue
+
 PAYMENTS_PER_YEAR = 3 * 365
+HOURS_PER_YEAR = 365 * 24
 
 
 def _get(url: str, params: dict | None = None, retries: int = 4):
@@ -107,13 +108,36 @@ def fetch_funding_history(symbols: list[str], limit: int = 60) -> dict:
     return out
 
 
-def run_once(cfg: CarryConfig, state_path: Path) -> dict:
+def _saved_venue(state_path: Path) -> str | None:
+    """Place utilisee lors de la derniere passe, s'il reste des positions."""
+    if not state_path.exists():
+        return None
+    try:
+        d = json.loads(state_path.read_text(encoding="utf-8"))
+    except Exception:
+        return None
+    legs = (d.get("book") or {}).get("legs") or {}
+    return d.get("venue") if legs else None
+
+
+def run_once(cfg: CarryConfig, state_path: Path,
+             venue_pref: str = "auto") -> dict:
     """Execute une passe complete et renvoie l'instantane a afficher."""
     cfg.state_file = str(state_path)
     engine = CarryEngine(cfg)
 
-    market = fetch_market(cfg.symbols)
-    engine._funding_hist = fetch_funding_history(cfg.symbols)
+    # La place inscrite dans l'etat prime : on ne bascule pas de place avec des
+    # positions ouvertes, leurs prix d'entree viennent de l'autre carnet.
+    pinned = _saved_venue(state_path)
+    venue: Venue = pick_venue(venue_pref, pinned=pinned)
+    engine.venue = venue.name
+    print(f"  place : {venue.name}" + (" (imposee par l'etat)" if pinned else ""))
+
+    market = venue.fetch_market(cfg.symbols)
+    engine._funding_hist = venue.fetch_funding_history(cfg.symbols)
+    engine.payments_per_year = {
+        s: HOURS_PER_YEAR / h
+        for s, h in (market.get("funding_interval_h") or {}).items() if h > 0}
     engine.cfg.symbols = [s for s in cfg.symbols
                           if s in market["spot"] and s in market["perp"]
                           and s in engine._funding_hist]
@@ -167,7 +191,7 @@ def run_once(cfg: CarryConfig, state_path: Path) -> dict:
     # reellement passe : une recuperation REST reussie sur N marches.
     snap["feed"] = {
         "connected": True,
-        "transport": "REST (passe horaire)",
+        "transport": f"{venue.name} REST (passe horaire)",
         "messages": 3,
         "symbols": len(engine.cfg.symbols),
         "live_symbols": len(spot),

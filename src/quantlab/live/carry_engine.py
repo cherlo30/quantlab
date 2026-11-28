@@ -101,10 +101,14 @@ class CarryEngine:
         self.stale_spot: set[str] = set()
         self.bad_basis: set[str] = set()
         self.last_error: str | None = None
+        self.saved_venue: str | None = None
         self.errors: list[dict] = []
         self._funding_hist: dict[str, pd.Series] = {}
         self._last_funding_ts: dict[str, int] = {}
         self._adv_live: dict[str, float] = {}
+        # paiements de funding par an, marche par marche (defaut : 8 h)
+        self.payments_per_year: dict[str, float] = {}
+        self.venue: str = "binance"
         self._last_save = 0.0
         self.resumed_from: str | None = None
 
@@ -171,7 +175,11 @@ class CarryEngine:
         past = s[s.index <= ts].tail(self.cfg.smooth_events)
         if not len(past):
             return 0.0
-        return float(past.mean()) * PAYMENTS_PER_YEAR
+        # Le nombre de paiements par an depend du contrat : 8 h chez Binance,
+        # mais 1 h, 2 h, 4 h ou 8 h chez Bybit. Annualiser en supposant 8 h
+        # partout surestime le rendement d'un facteur allant jusqu'a 8.
+        per_year = self.payments_per_year.get(sym, PAYMENTS_PER_YEAR)
+        return float(past.mean()) * per_year
 
     # -------------------------------------------------------------- decision
 
@@ -452,6 +460,7 @@ class CarryEngine:
             "last_reselect": (self.last_reselect.isoformat()
                               if self.last_reselect is not None else None),
             "last_funding_ts": self._last_funding_ts,
+            "venue": self.venue,
             "rule": {"use_ranking": self.cfg.use_ranking,
                      "top_n": self.cfg.top_n,
                      "entry_threshold": self.cfg.entry_threshold},
@@ -494,6 +503,7 @@ class CarryEngine:
         self._last_funding_ts = {k: int(v) for k, v
                                  in (d.get("last_funding_ts") or {}).items()}
         self.stale_spot = set(d.get("stale_spot") or [])
+        self.saved_venue = d.get("venue")
         self.decision_log = list(d.get("decision_log") or [])
         self.resumed_from = pd.to_datetime(d.get("saved_at"), unit="s",
                                            utc=True).isoformat()
@@ -545,6 +555,7 @@ class CarryEngine:
             "mode": self.phase,
             "configured_mode": self.cfg.mode,
             "running": self.running,
+            "venue": self.venue,
             "strategy": (f"carry top-{self.cfg.top_n} "
                          f"seuil {self.cfg.entry_threshold:.0%} "
                          f"levier {self.cfg.target_leverage:.1f}x "
