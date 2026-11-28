@@ -102,9 +102,13 @@ jobs:
             echo "::warning::aucun changement d'etat -- la passe n'a rien ecrit"
             exit 0
           fi
-          EQ=$(grep -oP 'equity \K[0-9,\.]+' passe.log | head -1 || true)
+          # On cible la ligne de RESULTAT, pas la ligne "etat repris" qui la
+          # precede : sinon le message de commit affiche l'equity d'AVANT la
+          # passe, et l'historique des commits raconte une heure de retard.
+          EQ=$(grep -oP 'passe terminee \| equity \K[0-9,\.]+' passe.log | head -1 || true)
           POS=$(grep -oP 'carries ouverts : \K[0-9]+' passe.log | head -1 || true)
-          git commit -m "etat: equity ${EQ:-?} | ${POS:-?} carry(s) [skip ci]"
+          VEN=$(grep -oP 'place : \K\w+' passe.log | head -1 || true)
+          git commit -m "etat: equity ${EQ:-?} | ${POS:-?} carry(s) | ${VEN:-?} [skip ci]"
           # Une autre passe a pu pousser entre-temps : on rejoue par-dessus
           # plutot que d'echouer.
           for i in 1 2 3; do
