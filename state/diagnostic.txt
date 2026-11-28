@@ -1,15 +1,15 @@
 # joignabilite des places depuis le serveur GitHub
-date    : 2026-11-28T08:50:40Z
+date    : 2026-11-28T17:29:07Z
 pays    : US
 
 binance-perp               HTTP 451  { "code": 0, "msg": "Service unavailable from a restricted location according to 'b. Eligibility' in https://www.bin
 binance-spot               HTTP 451  { "code": 0, "msg": "Service unavailable from a restricted location according to 'b. Eligibility' in https://www.bin
 binance-vision             HTTP 200  {}
 bybit                      HTTP 403  { error:The Amazon CloudFront distribution is configured to block access from your country}
-okx                        HTTP 200  {"code":"0","data":[{"ts":"1795855841924"}],"msg":""}
-kraken-futures             HTTP 200  {"result":"success","serverTime":"2026-11-28T08:50:42.107Z","tickers":[{"symbol":"FF_SOLUSD_261225","last":71.36,"lastTi
-kraken-spot                HTTP 200  {"error":[],"result":{"unixtime":1795855842,"rfc1123":"Sat, 28 Nov 26 08:50:42 +0000"}}
+okx                        HTTP 200  {"code":"0","data":[{"ts":"1795886948236"}],"msg":""}
+kraken-futures             HTTP 200  {"result":"success","serverTime":"2026-11-28T17:29:08.44Z","tickers":[{"symbol":"FF_SOLUSD_261225","last":70.43,"lastTim
+kraken-spot                HTTP 200  {"error":[],"result":{"unixtime":1795886948,"rfc1123":"Sat, 28 Nov 26 17:29:08 +0000"}}
 hyperliquid                HTTP 405  
-gate                       HTTP 200  {"server_time":1795855843276}
+gate                       HTTP 200  {"server_time":1795886949425}
 mexc                       HTTP 200  {}
-kucoin                     HTTP 200  {"code":"200000","data":1795855843759}
+kucoin                     HTTP 200  {"code":"200000","data":1795886949999}
