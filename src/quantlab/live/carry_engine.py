@@ -31,7 +31,10 @@ from ..backtest.costs import MAKER_ONLY, CostModel
 from ..config import BARS_PER_YEAR, DATA_RAW
 from ..data import binance
 from .carry_book import CarryBook
-from .feed import SpotFeed, make_feed
+
+# `feed` tire websockets et aiohttp. Le mode une-passe (GitHub Actions) n'en a
+# pas besoin : import differe pour garder l'installation CI legere et rapide.
+
 
 PAYMENTS_PER_YEAR = 3 * 365
 
@@ -362,6 +365,8 @@ class CarryEngine:
     # ------------------------------------------------------------------ live
 
     async def run_live(self) -> None:
+        from .feed import SpotFeed, make_feed
+
         self.running = True
         self.phase = "live"
         self.feed = await make_feed(self.cfg.symbols, self.cfg.interval,

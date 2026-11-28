@@ -1,0 +1,4 @@
+# dependances minimales du robot en mode une-passe (GitHub Actions)
+numpy>=2.0
+pandas>=2.2
+requests>=2.32

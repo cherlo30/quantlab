@@ -1,0 +1,72 @@
+name: carry bot
+
+# Le robot tourne en continu sans machine allumee : une passe par heure.
+#
+# Rappel sur le cron de GitHub Actions : il est "au mieux". Une execution peut
+# etre retardee de plusieurs minutes, voire sautee si la plateforme est
+# chargee. Le robot est concu pour ca -- il compare l'horodatage du prochain
+# paiement de funding plutot que de supposer qu'il tourne pile a l'heure, donc
+# une passe manquee est rattrapee a la suivante sans perdre de funding.
+
+on:
+  schedule:
+    - cron: "5 * * * *"      # 5 min apres l'heure : les creneaux pile a l'heure
+                             # sont les plus charges, donc les plus retardes
+  workflow_dispatch:         # bouton "Run workflow" pour declencher a la main
+
+permissions:
+  contents: write            # necessaire pour reecrire l'etat et la page
+
+concurrency:
+  group: carry-bot
+  cancel-in-progress: false  # on ne coupe JAMAIS une passe en cours :
+                             # elle pourrait s'arreter entre la decision et
+                             # la sauvegarde de l'etat
+
+jobs:
+  tick:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Installer les dependances
+        run: pip install --quiet -r requirements-bot.txt
+
+      - name: Une passe du robot
+        id: tick
+        run: python scripts/run_once.py | tee passe.log
+
+      - name: Sauvegarder l'etat et la page
+        run: |
+          git config user.name  "carry-bot"
+          git config user.email "bot@users.noreply.github.com"
+          git add state/ docs/
+          if git diff --cached --quiet; then
+            echo "aucun changement"
+            exit 0
+          fi
+          EQ=$(grep -oP 'equity \K[0-9,\.]+' passe.log | head -1)
+          POS=$(grep -oP 'carries ouverts : \K[0-9]+' passe.log | head -1)
+          git commit -m "etat: equity ${EQ:-?} | ${POS:-?} carry(s) [skip ci]"
+          # Une autre passe a pu pousser entre-temps : on rejoue par-dessus
+          # plutot que d'echouer.
+          for i in 1 2 3; do
+            git pull --rebase --autostash origin "${GITHUB_REF_NAME}" && break
+            sleep 5
+          done
+          git push origin "HEAD:${GITHUB_REF_NAME}"
+
+      - name: Resume dans l'onglet Actions
+        if: always()
+        run: |
+          echo '## Passe du robot' >> $GITHUB_STEP_SUMMARY
+          echo '```' >> $GITHUB_STEP_SUMMARY
+          cat passe.log >> $GITHUB_STEP_SUMMARY 2>/dev/null || echo "pas de sortie"  >> $GITHUB_STEP_SUMMARY
+          echo '```' >> $GITHUB_STEP_SUMMARY
