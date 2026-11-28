@@ -47,20 +47,42 @@ jobs:
       - name: Installer les dependances
         run: pip install --quiet -r requirements-bot.txt
 
-      - name: Diagnostic reseau (Binance est-il joignable d'ici ?)
+      - name: Diagnostic reseau
         id: net
         continue-on-error: true
         run: |
-          echo "runner : $(curl -s --max-time 10 https://ipinfo.io/country || echo '?')"
-          for url in \
-            "https://fapi.binance.com/fapi/v1/premiumIndex?symbol=BTCUSDT" \
-            "https://api.binance.com/api/v3/ticker/price?symbol=BTCUSDT" \
-            "https://data-api.binance.vision/api/v3/ticker/price?symbol=BTCUSDT"
-          do
-            code=$(curl -s -o /tmp/body -w '%{http_code}' --max-time 15 "$url" || echo "000")
-            echo "HTTP $code  $url"
-            if [ "$code" != "200" ]; then head -c 200 /tmp/body; echo; fi
-          done
+          # Le resultat est ECRIT DANS LE DEPOT, pas seulement dans les logs :
+          # les logs d'Actions ne sont pas lisibles sans authentification, ce
+          # qui rend le debogage a distance impossible. Un fichier commite se
+          # lit par n'importe qui, y compris par un outil.
+          mkdir -p state
+          OUT=state/diagnostic.txt
+          {
+            echo "# joignabilite des places depuis le serveur GitHub"
+            echo "date    : $(date -u '+%Y-%m-%dT%H:%M:%SZ')"
+            echo "pays    : $(curl -s --max-time 10 https://ipinfo.io/country | tr -d '\n' || echo '?')"
+            echo
+          } > "$OUT"
+
+          probe() {   # probe <nom> <url>
+            code=$(curl -s -o /tmp/body -w '%{http_code}' --max-time 15 "$2" || echo "000")
+            body=$(head -c 120 /tmp/body | tr -d '\n' | tr -s ' ')
+            printf '%-26s HTTP %-4s %s\n' "$1" "$code" "$body" >> "$OUT"
+          }
+
+          probe "binance-perp"  "https://fapi.binance.com/fapi/v1/ping"
+          probe "binance-spot"  "https://api.binance.com/api/v3/ping"
+          probe "binance-vision" "https://data-api.binance.vision/api/v3/ping"
+          probe "bybit"         "https://api.bybit.com/v5/market/time"
+          probe "okx"           "https://www.okx.com/api/v5/public/time"
+          probe "kraken-futures" "https://futures.kraken.com/derivatives/api/v3/tickers"
+          probe "kraken-spot"   "https://api.kraken.com/0/public/Time"
+          probe "hyperliquid"   "https://api.hyperliquid.xyz/info"
+          probe "gate"          "https://api.gateio.ws/api/v4/spot/time"
+          probe "mexc"          "https://api.mexc.com/api/v3/ping"
+          probe "kucoin"        "https://api.kucoin.com/api/v1/timestamp"
+
+          cat "$OUT"
 
       - name: Une passe du robot
         run: |
@@ -85,6 +107,24 @@ jobs:
           git commit -m "etat: equity ${EQ:-?} | ${POS:-?} carry(s) [skip ci]"
           # Une autre passe a pu pousser entre-temps : on rejoue par-dessus
           # plutot que d'echouer.
+          for i in 1 2 3; do
+            git pull --rebase --autostash origin "${GITHUB_REF_NAME}" && break
+            sleep 5
+          done
+          git push origin "HEAD:${GITHUB_REF_NAME}"
+
+      - name: Publier le diagnostic (meme en cas d'echec)
+        if: always()
+        continue-on-error: true
+        run: |
+          git config user.name  "carry-bot"
+          git config user.email "bot@users.noreply.github.com"
+          git add state/diagnostic.txt || true
+          if git diff --cached --quiet; then
+            echo "diagnostic inchange"
+            exit 0
+          fi
+          git commit -m "diagnostic reseau du serveur [skip ci]"
           for i in 1 2 3; do
             git pull --rebase --autostash origin "${GITHUB_REF_NAME}" && break
             sleep 5
